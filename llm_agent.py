@@ -1,5 +1,4 @@
 import os
-import json
 import time
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
@@ -45,6 +44,10 @@ class RetailGenAIAgent:
         gross_margin_pct: float,
         math_engine_status: str,
     ) -> CampaignExplanation:
+        """
+        Evaluates a promotion against inventory levels, segment affinity, and profit margins.
+        Returns a structured CampaignExplanation object.
+        """
         if not self.client:
             return self._fallback(product_name, discount_pct, projected_ending_stock, math_engine_status)
 
@@ -63,7 +66,6 @@ class RetailGenAIAgent:
         Engine Status: {math_engine_status}
         """
 
-        # Full try-except block with 3 automatic retries before falling back
         for attempt in range(3):
             try:
                 response = self.client.models.generate_content(
@@ -78,15 +80,14 @@ class RetailGenAIAgent:
                 )
                 return CampaignExplanation.model_validate_json(response.text)
             except Exception as e:
-                print(f"API attempt {attempt + 1} encountered an issue: {e}")
+                wait_time = (attempt + 1) * 2
                 if attempt < 2:
-                    print("Retrying in 2 seconds...")
-                    time.sleep(2)
+                    time.sleep(wait_time)
                 else:
-                    print("All API retries exhausted. Switching to fallback mode.")
                     return self._fallback(product_name, discount_pct, projected_ending_stock, math_engine_status)
 
     def _fallback(self, product_name: str, discount_pct: float, ending_stock: int, status: str) -> CampaignExplanation:
+        """Deterministic safety fallback for network disruptions during live demos."""
         if "STOCKOUT" in status or ending_stock < 20:
             return CampaignExplanation(
                 decision_badge="HIGH_RISK_WARNING",
@@ -104,9 +105,3 @@ class RetailGenAIAgent:
             operational_risk_analysis=f"Ending stock of {ending_stock} units preserves an adequate regional buffer.",
             recommended_action="Approve and schedule campaign."
         )
-
-if __name__ == "__main__":
-    agent = RetailGenAIAgent()
-    print("Testing Decision Engine...")
-    res = agent.analyze_promotion("Sony WH-1000XM4", "Audio", "Students", "Mumbai Hub", 18.0, 420, 130, 290, 28.5, "FEASIBLE")
-    print(json.dumps(res.model_dump(), indent=2))
